@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e131c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Pace Coach</title>
+<style>
+:root {
+  --bg: #0e131c; --surface: #161d29; --surface-2: #1e2736; --line: #2a3546;
+  --fg: #eef1f6; --muted: #8e99ab; --accent: #ff7240;
+  --on: #2fbf71; --slow: #3d8bfd; --fast: #f0504a; --warn: #f4b740;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px)); }
+main { max-width: 520px; margin: 0 auto; padding-block: 16px 24px; display: grid; gap: 16px; }
+h1 { font-size: 28px; margin: 0; font-stretch: condensed; letter-spacing: -0.01em; }
+h2 { font-size: 20px; margin: 0; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.card { background: var(--surface); border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); border-radius: 12px; padding: 12px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #1a0d06; }
+.btn.big { width: 100%; padding: 18px; font-size: 20px; }
+.btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.steps li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; font-size: 15px; padding: 6px 0; border-top: 1px solid var(--line); }
+label.opt { display: flex; gap: 10px; align-items: center; }
+input[type=number], input[type=text] { background: var(--surface-2); border: 1px solid var(--line); color: var(--fg); border-radius: 10px; padding: 10px; font: inherit; width: 100%; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+
+/* run screen */
+.run { display: grid; gap: 12px; min-height: calc(100dvh - 40px); grid-template-rows: auto auto 1fr auto auto; }
+.steplabel { font-size: 22px; font-weight: 700; }
+.bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--fg); width: 0; }
+.pacebox { border-radius: 20px; display: grid; place-items: center; align-content: center; gap: 4px; padding: 20px 8px; background: var(--surface); transition: background 0.3s; text-align: center; }
+.pacebox.on { background: color-mix(in srgb, var(--on) 35%, var(--surface)); }
+.pacebox.slow { background: color-mix(in srgb, var(--slow) 40%, var(--surface)); }
+.pacebox.fast { background: color-mix(in srgb, var(--fast) 40%, var(--surface)); }
+.pace { font-size: clamp(88px, 30vw, 150px); font-weight: 800; line-height: 0.9; font-stretch: condensed; letter-spacing: -0.03em; }
+.pace small { font-size: 24px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.target { font-size: 22px; font-weight: 600; }
+.verdict { font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stat { background: var(--surface); border-radius: 12px; padding: 10px; text-align: center; }
+.stat .v { font-size: 26px; font-weight: 700; }
+.stat .l { font-size: 12px; color: var(--muted); }
+.controls { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.status { display: flex; gap: 12px; font-size: 13px; color: var(--muted); justify-content: space-between; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fast); margin-right: 6px; }
+.dot.ok { background: var(--on); } .dot.meh { background: var(--warn); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { padding: 6px 4px; border-top: 1px solid var(--line); text-align: left; font-variant-numeric: tabular-nums; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.v-on { color: var(--on); } .v-fast { color: var(--fast); } .v-slow { color: var(--slow); }
+.warnbox { border: 1px solid var(--warn); color: var(--warn); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .pacebox { transition: none; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="library.js"></script>
+<script>
+(() => {
+'use strict';
+const L = window.PacerLib || { cfg: null, workouts: {} };
+const $app = document.getElementById('app');
+const put = (...k) => $app.replaceChildren(...k.flat().filter((x) => x != null && x !== false));
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+// ---------- pace maths (same formulas as the plan page)
+const vo2 = (v) => -4.6 + 0.182258 * v + 0.000104 * v * v;
+const pctMax = (t) => 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
+const vdotFromRace = (d, s) => vo2(d / (s / 60)) / pctMax(s / 60);
+const velFor = (x) => { const a = 0.000104, b = 0.182258, c = -4.6 - x; return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a); };
+const paceAt = (vdot, f) => 60000 / velFor(vdot * f);
+const raceTime = (vdot, d) => { let lo = 60, hi = 36000; for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (vdotFromRace(d, m) > vdot) lo = m; else hi = m; } return (lo + hi) / 2; };
+function paceTable(vdot, mpSec) {
+  const z = L.cfg.zones, r = (p) => [paceAt(vdot, p[0]), paceAt(vdot, p[1])];
+  const mp = mpSec || raceTime(vdot, 10000) * Math.pow(4.2195, 1.074) / 42.195;
+  const r10 = raceTime(vdot, 10000) / 10;
+  return { easy: r(z.easy), long: r(z.long), tempo: r(z.tempo), interval: r(z.interval), rep: r(z.rep),
+    mp: [mp - L.cfg.mpBand, mp + L.cfg.mpBand], steady: [mp * L.cfg.steadyVsMp[0], mp * L.cfg.steadyVsMp[1]],
+    race10k: [r10 - L.cfg.raceBand, r10 + L.cfg.raceBand] };
+}
+const ZONE = { easy: 'easy', long: 'easy', steady: 'steady', mp: 'marathon pace', tempo: 'tempo', interval: 'interval pace', rep: 'fast stride', race10k: '10K race pace', jog: 'jog' };
+function fromLibrary(id, vdot, mpSec) {
+  const w = L.workouts[id]; if (!w) return null;
+  const P = paceTable(vdot, mpSec);
+  return { v: 1, id, n: w.name, s: w.steps.map((s) => {
+    const base = P[s.zone]; const off = s.offset || 0; const t = base ? [Math.round(base[0] + off), Math.round(base[1] + off)] : [0, 0];
+    const label = s.kind === 'warmup' ? 'Warm-up' : s.kind === 'cooldown' ? 'Cool-down' : s.kind === 'recover' ? 'Jog' : s.kind === 'work' ? (s.of > 1 ? `Rep ${s.rep} of ${s.of}` : 'Work') + (s.label ? `, ${s.label}` : '') : (s.label || (s.zone === 'long' ? 'Long run' : 'Run'));
+    return [s.kind, s.dist, t[0], t[1], label, ZONE[s.zone] || ''];
+  }) };
+}
+function b64urlDecode(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  const bin = atob(s); const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+function readHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  try {
+    if (h.startsWith('w=')) return JSON.parse(b64urlDecode(h.slice(2)));
+    const m = /^(w\d\d-[a-z]{3})@([\d.]+)(?:@(\d+))?$/.exec(h);
+    if (m) return fromLibrary(m[1], +m[2], m[3] ? +m[3] : null);
+  } catch (e) { console.warn('bad workout link', e); }
+  return null;
+}
+const steps = (w) => w.s.map(([kind, dist, fast, slow, label, zone]) => ({ kind, dist, fast: fast || null, slow: slow || null, label, zone }));
+
+// ---------- formatting & speech
+const fmtPace = (s) => { if (!s || !isFinite(s)) return '–:––'; let m = Math.floor(s / 60), x = Math.round(s - m * 60); if (x === 60) { m++; x = 0; } return `${m}:${String(x).padStart(2, '0')}`; };
+const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+const fmtDist = (m) => (m < 1000 ? `${Math.round(m)} m` : `${+(m / 1000).toFixed(2)} km`);
+const sayPace = (s) => { let m = Math.floor(s / 60), x = Math.round(s - m * 60); if (x === 60) { m++; x = 0; } return x === 0 ? `${m} flat` : x < 10 ? `${m} oh ${x}` : `${m} ${x}`; };
+const sayDist = (m) => (m < 1000 ? `${Math.round(m)} metres` : m % 1000 === 0 ? `${m / 1000} kilometre${m === 1000 ? '' : 's'}` : `${+(m / 1000).toFixed(1)} kilometres`);
+const settings = Object.assign({ voice: true, vibrate: true, sim: false }, store.get('pacer.settings', {}));
+if (/simfast/.test(location.search)) { settings.sim = true; settings.simFast = true; }
+let voice = null;
+function pickVoice() { const vs = speechSynthesis.getVoices(); voice = vs.find((v) => /en-GB/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null; }
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text) {
+  if (!settings.voice || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text); if (voice) u.voice = voice; u.rate = 1.05; speechSynthesis.speak(u);
+}
+let actx = null;
+function beep(n = 1, f = 880) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < n; i++) {
+      const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; o.connect(g); g.connect(actx.destination);
+      const t0 = actx.currentTime + i * 0.22; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+      o.start(t0); o.stop(t0 + 0.18);
+    }
+  } catch {}
+}
+const buzz = (p) => { if (settings.vibrate && navigator.vibrate) navigator.vibrate(p); };
+
+// ---------- geo
+const hav = (a, b) => { const R = 6371000, r = Math.PI / 180; const dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r; const s = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(s)); };
+
+// ---------- DOM helper
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return n;
+}
+
+// ---------- screens
+let W = null; // current workout payload
+function pickScreen() {
+  const last = store.get('pacer.last', null);
+  const q = Object.assign({ wu: 1.5, reps: 4, rep: 1000, fast: '6:00', slow: '6:10', jog: 200, cd: 1 }, store.get('pacer.quick', {}));
+  put(
+    h('h1', { text: 'Pace Coach' }),
+    h('p', { class: 'muted', style: 'margin:0', text: 'Open a workout with the "Start pace coach" button in your plan or calendar, or build one here.' }),
+    last ? h('div', { class: 'card' }, h('h2', { text: last.n }), h('div', { class: 'muted', text: `${last.s.length} steps · last opened` }), h('button', { class: 'btn primary', onclick: () => ready(last), text: 'Use this workout' })) : null,
+    h('div', { class: 'card' }, h('h2', { text: 'Quick intervals' }),
+      h('div', { class: 'grid2' },
+        field('Warm-up (km)', 'q-wu', q.wu), field('Reps', 'q-reps', q.reps), field('Rep distance (m)', 'q-rep', q.rep), field('Jog between (m)', 'q-jog', q.jog),
+        field('Fastest pace (m:ss)', 'q-fast', q.fast, 'text'), field('Slowest pace (m:ss)', 'q-slow', q.slow, 'text'), field('Cool-down (km)', 'q-cd', q.cd)),
+      h('button', { class: 'btn', onclick: buildQuick, text: 'Build workout' })),
+    h('div', { class: 'card' }, h('h2', { text: 'Free run' }), h('div', { class: 'muted', text: 'No targets. Spoken pace every kilometre.' }),
+      h('button', { class: 'btn', onclick: () => ready({ v: 1, n: 'Free run', s: [['run', 100000, 0, 0, 'Run', '']] }), text: 'Start free run' })),
+    settingsCard());
+}
+function field(label, id, value, type = 'number') { return h('label', { class: 'field', for: id }, label, h('input', { id, type, value: String(value), inputmode: type === 'number' ? 'decimal' : 'text' })); }
+const parseMMSS = (s) => { const m = /^(\d+):(\d{1,2})$/.exec(String(s).trim()); return m ? +m[1] * 60 + +m[2] : null; };
+function buildQuick() {
+  const v = (id) => document.getElementById(id).value;
+  const q = { wu: +v('q-wu'), reps: Math.max(1, Math.min(30, Math.round(+v('q-reps')))), rep: +v('q-rep'), jog: +v('q-jog'), fast: v('q-fast'), slow: v('q-slow'), cd: +v('q-cd') };
+  const f = parseMMSS(q.fast), s = parseMMSS(q.slow);
+  if (!f || !s || f > s || !q.rep) { alertBox('Check the paces: use m:ss, fastest first (e.g. 6:00 and 6:10).'); return; }
+  store.set('pacer.quick', q);
+  const st = [];
+  if (q.wu > 0) st.push(['warmup', q.wu * 1000, 0, 0, 'Warm-up', 'easy']);
+  for (let i = 1; i <= q.reps; i++) { st.push(['work', q.rep, f, s, `Rep ${i} of ${q.reps}`, 'target']); if (i < q.reps && q.jog > 0) st.push(['recover', q.jog, 0, 0, 'Jog', 'jog']); }
+  if (q.cd > 0) st.push(['cooldown', q.cd * 1000, 0, 0, 'Cool-down', 'easy']);
+  ready({ v: 1, n: `${q.reps} × ${fmtDist(q.rep)}`, s: st });
+}
+function alertBox(msg) { const b = h('div', { class: 'warnbox', role: 'alert', text: msg }); $app.prepend(b); setTimeout(() => b.remove(), 5000); }
+function settingsCard() {
+  const opt = (key, text) => h('label', { class: 'opt' }, h('input', { type: 'checkbox', checked: settings[key], onchange: (e) => { settings[key] = e.target.checked; store.set('pacer.settings', settings); } }), text);
+  return h('div', { class: 'card' }, h('h2', { text: 'Settings' }), opt('voice', 'Spoken cues'), opt('vibrate', 'Vibrate on cues'), opt('sim', 'Simulate GPS (for testing at home)'));
+}
+function ready(w) {
+  W = w; store.set('pacer.last', w);
+  const st = steps(w);
+  const total = st.reduce((a, s) => a + s.dist, 0);
+  const resume = store.get('pacer.run', null);
+  put(
+    h('h1', { text: w.n }),
+    h('div', { class: 'muted', text: total < 99000 ? `${fmtDist(total)} · ${st.length} steps` : 'Open-ended' }),
+    resume && resume.wid === (w.id || w.n) ? h('div', { class: 'card' }, h('div', { text: `Unfinished run: ${fmtDist(resume.totalDist)} done.` }), h('button', { class: 'btn', onclick: () => start(resume), text: 'Resume it' })) : null,
+    h('ul', { class: 'steps' }, st.map((s) => h('li', {}, h('span', { text: s.label }), h('span', { class: 'num muted', text: s.dist < 99000 ? fmtDist(s.dist) : '' }), h('span', { class: 'num', text: s.fast ? `${fmtPace(s.fast)}–${fmtPace(s.slow)}` : '' })))),
+    h('div', { class: 'warnbox', text: 'Start Strava recording first, then press Start here. Keep this screen on and this tab in front: the phone stops GPS for web pages when the screen locks.' }),
+    h('button', { class: 'btn primary big', onclick: () => start(null), text: 'Start' }),
+    settingsCard(),
+    h('button', { class: 'btn', onclick: () => { history.replaceState(null, '', location.pathname); pickScreen(); }, text: 'Choose another workout' }));
+}
+
+// ---------- the run engine
+let R = null, watchId = null, tick = null, simTimer = null, wakeLock = null;
+const TOL = 3;
+function newRun() {
+  return { wid: W.id || W.n, idx: 0, stepDist: 0, stepTime: 0, totalDist: 0, moving: 0, startT: null, lastT: null, last: null, buf: [], track: [], log: [],
+    offSince: null, offState: null, lastCue: -1e9, cued: false, warned: false, nextKm: 1000, kmStartT: null, paused: false, acc: null, simOffset: 0 };
+}
+async function start(resume) {
+  R = resume ? Object.assign(newRun(), resume, { last: null, buf: [], paused: false }) : newRun();
+  beep(1, 660); say(resume ? 'Resuming.' : 'Starting. ' + stepIntro(steps(W)[R.idx]));
+  try { if ('wakeLock' in navigator) { wakeLock = await navigator.wakeLock.request('screen'); } } catch {}
+  if (settings.sim) startSim(); else startGps();
+  tick = setInterval(() => { save(); renderRun(); }, 1000);
+  renderRun();
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && R && !R.done) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} renderRun(); }
+});
+function startGps() {
+  if (!('geolocation' in navigator)) { alertBox('This browser has no GPS access.'); return; }
+  watchId = navigator.geolocation.watchPosition((p) => onFix(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.coords.speed, p.timestamp / 1000),
+    (e) => { R.acc = null; if (e.code === 1) alertBox('Location is blocked. Allow location for this site in Chrome settings.'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+function startSim() {
+  // straight line north at the current step's target pace (+ offset), one fix per second
+  let lat = 53.2194, lon = 6.5665, t = Date.now() / 1000;
+  simTimer = setInterval(() => {
+    const s = steps(W)[R.idx] || {};
+    const base = s.fast ? (s.fast + s.slow) / 2 : s.kind === 'recover' ? 480 : 430;
+    const pace = base + R.simOffset + (Math.random() - 0.5) * 6;
+    t += 1; lat += (1000 / pace) / 111320;
+    onFix(lat, lon + (Math.random() - 0.5) * 0.00002, 5, null, t);
+  }, settings.simFast ? 20 : 1000);
+}
+function onFix(lat, lon, acc, speed, t) {
+  if (!R || R.done) return;
+  R.acc = acc;
+  if (acc > 30) return;
+  const p = { lat, lon, t };
+  if (R.startT == null) { R.startT = t; R.kmStartT = t; }
+  if (R.paused) { R.last = p; return; }
+  if (R.last) {
+    const dt = t - R.last.t; if (dt <= 0) return;
+    let d = hav(R.last, p); const v = d / dt;
+    if (v > 9) { R.last = p; return; }           // GPS jump
+    if (v < 0.6 && !(speed > 0.6)) d = 0;        // standing still
+    R.totalDist += d; R.stepDist += d; R.stepTime += dt; if (d > 0) R.moving += dt;
+    R.buf.push({ t, d, dt }); while (R.buf.length && t - R.buf[0].t > 25) R.buf.shift();
+    R.lastT = t;
+    checkStep(t); checkCues(t); checkKm(t);
+  }
+  R.last = p; R.track.push([+lat.toFixed(6), +lon.toFixed(6), Math.round(t)]);
+}
+function curPace() {
+  const d = R.buf.reduce((a, x) => a + x.d, 0), dt = R.buf.reduce((a, x) => a + x.dt, 0);
+  return d > 15 ? dt / d * 1000 : null;
+}
+function stepIntro(s) {
+  if (!s) return '';
+  const what = s.kind === 'recover' ? `${sayDist(s.dist)} jog` : s.dist >= 99000 ? 'Free run' : `${s.label}. ${sayDist(s.dist)}`;
+  return s.fast && s.kind !== 'warmup' && s.kind !== 'cooldown' ? `${what} at ${sayPace(s.fast)} to ${sayPace(s.slow)}.` : `${what}.`;
+}
+function checkStep(t) {
+  const st = steps(W);
+  let s = st[R.idx];
+  while (s && R.stepDist >= s.dist) {
+    const over = R.stepDist - s.dist;
+    const frac = R.stepDist > 0 ? over / R.stepDist : 0;
+    const sec = R.stepTime * (1 - frac);
+    R.log.push({ label: s.label, kind: s.kind, dist: s.dist, sec, pace: sec / s.dist * 1000, fast: s.fast, slow: s.slow });
+    const done = R.log[R.log.length - 1];
+    R.idx++; R.stepDist = over; R.stepTime = R.stepTime * frac; R.warned = false; R.offSince = null; R.cued = false;
+    const next = st[R.idx];
+    beep(2); buzz([200, 100, 200]);
+    let msg = s.kind === 'work' || s.kind === 'race' ? `${s.label.split(',')[0]} done. Average ${sayPace(done.pace)}. ` : '';
+    if (!next) { finish(t); say(msg + `Workout complete. ${sayDist(Math.round(R.totalDist))} in ${Math.round(R.moving / 60)} minutes.`); return; }
+    say(msg + stepIntro(next));
+    s = next;
+  }
+  if (s && s.dist >= 400 && !R.warned && s.dist - R.stepDist <= 100 && (s.kind === 'work' || s.kind === 'race')) { R.warned = true; say('100 metres.'); }
+}
+function checkCues(t) {
+  const s = steps(W)[R.idx]; const pace = curPace();
+  if (!s || !s.fast || s.kind === 'warmup' || s.kind === 'cooldown' || pace == null || R.stepTime < 20) { R.offSince = null; return; }
+  const state = pace < s.fast - TOL ? 'fast' : pace > s.slow + TOL ? 'slow' : 'on';
+  if (state === 'on') { if (R.cued && t - R.lastCue > 8) { say('Good. On pace.'); R.cued = false; } R.offSince = null; return; }
+  if (R.offState !== state || R.offSince == null) { R.offSince = t; R.offState = state; }
+  const cooldown = s.kind === 'work' || s.kind === 'race' ? 40 : 75;
+  if (t - R.offSince >= 15 && t - R.lastCue >= cooldown) {
+    say(state === 'fast' ? `Ease off. ${sayPace(pace)}.` : `Speed up. ${sayPace(pace)}.`);
+    buzz(state === 'fast' ? [80, 80, 80, 80, 80] : [400]);
+    R.lastCue = t; R.cued = true;
+  }
+}
+function checkKm(t) {
+  if (R.totalDist < R.nextKm) return;
+  const s = steps(W)[R.idx] || {};
+  const kmPace = t - R.kmStartT;
+  R.kmStartT = t; const k = R.nextKm / 1000; R.nextKm += 1000;
+  if (s.kind === 'run' || s.kind === 'race' || s.kind === 'warmup' || s.kind === 'cooldown') say(`Kilometre ${k}. ${sayPace(kmPace)}.`);
+}
+function save() { if (!R || R.done) return; const { buf, last, ...keep } = R; store.set('pacer.run', keep); }
+function stopSensors() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  clearInterval(simTimer); simTimer = null; clearInterval(tick); tick = null;
+  try { wakeLock?.release(); } catch {} wakeLock = null;
+}
+function finish() {
+  const cur = steps(W)[R.idx];
+  if (cur && R.stepDist > 50) R.log.push({ label: `${cur.label} (partial)`, kind: cur.kind, dist: R.stepDist, sec: R.stepTime, pace: R.stepTime / R.stepDist * 1000, fast: cur.fast, slow: cur.slow });
+  R.done = true; stopSensors(); store.set('pacer.run', null); store.set('pacer.lastResult', { n: W.n, id: W.id, at: new Date().toISOString(), totalDist: R.totalDist, moving: R.moving, log: R.log }); doneScreen(); }
+function skipStep() {
+  const s = steps(W)[R.idx]; if (!s) return;
+  R.stepDist = s.dist; checkStep(R.lastT || 0); renderRun();
+}
+function renderRun() {
+  if (!R || R.done) return;
+  const st = steps(W), s = st[R.idx]; if (!s) return;
+  const pace = curPace();
+  const state = !s.fast || pace == null ? '' : pace < s.fast - TOL ? 'fast' : pace > s.slow + TOL ? 'slow' : 'on';
+  const verdict = { on: 'On pace', fast: 'Ease off', slow: 'Speed up', '': s.kind === 'recover' ? 'Recover' : '' }[state];
+  const left = Math.max(0, s.dist - R.stepDist);
+  const stepPace = R.stepDist > 30 ? R.stepTime / R.stepDist * 1000 : null;
+  const next = st[R.idx + 1];
+  const accCls = R.acc == null ? '' : R.acc <= 15 ? 'ok' : R.acc <= 30 ? 'meh' : '';
+  put(h('div', { class: 'run' },
+    h('div', { style: 'display:grid;gap:6px' },
+      h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'steplabel', text: s.label }), h('span', { class: 'muted', text: `${R.idx + 1}/${st.length}` })),
+      s.dist < 99000 ? h('div', { class: 'bar' }, h('span', { style: `width:${Math.min(100, R.stepDist / s.dist * 100)}%` })) : null,
+      h('div', { class: 'muted num', text: s.dist < 99000 ? `${fmtDist(left)} left${s.zone ? ` · ${s.zone}` : ''}` : `${fmtDist(R.totalDist)}` })),
+    R.paused ? h('div', { class: 'warnbox', text: 'Paused' }) : null,
+    h('div', { class: `pacebox ${state}` },
+      h('div', { class: 'pace num' }, fmtPace(pace), h('small', { text: ' /km' })),
+      s.fast ? h('div', { class: 'target num', text: `target ${fmtPace(s.fast)}–${fmtPace(s.slow)}` }) : null,
+      verdict ? h('div', { class: 'verdict', text: verdict }) : null),
+    h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('div', { class: 'v num', text: fmtDist(R.totalDist) }), h('div', { class: 'l', text: 'total' })),
+      h('div', { class: 'stat' }, h('div', { class: 'v num', text: fmtTime(R.moving) }), h('div', { class: 'l', text: 'moving' })),
+      h('div', { class: 'stat' }, h('div', { class: 'v num', text: fmtPace(stepPace) }), h('div', { class: 'l', text: 'step avg' }))),
+    h('div', { style: 'display:grid;gap:8px' },
+      next ? h('div', { class: 'muted', text: `Next: ${next.label}${next.dist < 99000 ? ` · ${fmtDist(next.dist)}` : ''}${next.fast && next.kind !== 'warmup' && next.kind !== 'cooldown' ? ` @ ${fmtPace(next.fast)}–${fmtPace(next.slow)}` : ''}` }) : h('div', { class: 'muted', text: 'Last step' }),
+      h('div', { class: 'controls' },
+        h('button', { class: 'btn', onclick: () => { R.paused = !R.paused; say(R.paused ? 'Paused.' : 'Resumed.'); renderRun(); }, text: R.paused ? 'Resume' : 'Pause' }),
+        h('button', { class: 'btn', onclick: skipStep, text: 'Next step' }),
+        h('button', { class: 'btn', onclick: () => { if (endArmed) { finish(); } else { endArmed = true; setTimeout(() => { endArmed = false; }, 3000); alertBox('Tap End again to finish.'); } }, text: 'End' })),
+      settings.sim ? h('div', { class: 'controls' },
+        h('button', { class: 'btn', onclick: () => { R.simOffset -= 15; }, text: 'Sim faster' }),
+        h('button', { class: 'btn', onclick: () => { R.simOffset = 0; }, text: 'Sim on pace' }),
+        h('button', { class: 'btn', onclick: () => { R.simOffset += 15; }, text: 'Sim slower' })) : null,
+      h('div', { class: 'status' },
+        h('span', {}, h('span', { class: `dot ${accCls}` }), R.acc == null ? 'Waiting for GPS…' : `GPS ±${Math.round(R.acc)} m`),
+        h('span', { text: wakeLock ? 'Screen stays on' : 'Keep the screen on' })))));
+}
+let endArmed = false;
+function doneScreen() {
+  const res = store.get('pacer.lastResult', null) || { log: [] };
+  const rows = res.log.map((l) => {
+    const v = l.fast ? (l.pace < l.fast - TOL ? 'fast' : l.pace > l.slow + TOL ? 'slow' : 'on') : '';
+    return h('tr', {}, h('td', { text: l.label }), h('td', { text: fmtDist(l.dist) }), h('td', { class: v ? `v-${v}` : '', text: fmtPace(l.pace) }), h('td', { class: 'muted', text: l.fast ? `${fmtPace(l.fast)}–${fmtPace(l.slow)}` : '' }));
+  });
+  const summary = `${res.n}${res.id ? ` (${res.id})` : ''}: ${fmtDist(res.totalDist)} in ${fmtTime(res.moving)}. ` + res.log.filter((l) => l.kind === 'work' || l.kind === 'race').map((l) => `${l.label} ${fmtPace(l.pace)}${l.fast ? ` [${fmtPace(l.fast)}–${fmtPace(l.slow)}]` : ''}`).join('; ');
+  put(
+    h('h1', { text: 'Done' }),
+    h('div', { class: 'card' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { text: res.n }), h('span', { class: 'num', text: `${fmtDist(res.totalDist)} · ${fmtTime(res.moving)}` })),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Step' }), h('th', { text: 'Dist' }), h('th', { text: 'Pace' }), h('th', { text: 'Target' }))), h('tbody', {}, rows))),
+    h('p', { class: 'muted', style: 'margin:0', text: 'Stop and save your Strava run, then tell Claude "check my run" with how hard it felt (1–10). Or paste this summary:' }),
+    h('div', { class: 'card num', style: 'font-size:13px', text: summary }),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', onclick: async (e) => { try { await navigator.clipboard.writeText(summary); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select the text above to copy'; } }, text: 'Copy summary' }),
+      h('button', { class: 'btn', onclick: () => ready(W), text: 'Back' })));
+}
+
+// ---------- boot
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+function boot() {
+  if (!L.cfg) { put(h('p', { text: 'Workout library failed to load. Reload the page.' })); return; }
+  const w = readHash();
+  if (w) ready(w); else pickScreen();
+}
+window.addEventListener('hashchange', () => { if (!R || R.done) boot(); });
+boot();
+})();
+</script>
+</body>
+</html>
